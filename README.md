@@ -51,6 +51,57 @@ MVP de un sistema de tickets de incidencias con bot de Telegram (aiogram 3) y pa
         └── static/style.css
 ```
 
+## Instalación
+
+### Requisitos
+- **Docker** y **Docker Compose v2** (recomendado para producción).
+- O bien **Python 3.12+** para ejecución local.
+- Un bot de Telegram creado con [@BotFather](https://t.me/BotFather) (token).
+- (Opcional) Un canal/grupo de incidencias donde el bot sea administrador.
+- Para despliegue en servidor: **Ubuntu 20.04/22.04/24.04** con Nginx (ver sección de despliegue automático).
+
+### 1. Obtener el código
+
+```bash
+git clone <URL_DEL_REPOSITORIO> SistemaReportesLocked
+cd SistemaReportesLocked
+```
+
+> Si ya tienes el código en el servidor, simplemente sitúate en el directorio del proyecto.
+
+### 2. Configurar variables de entorno
+
+```bash
+cp .env.example .env
+```
+
+Edita `.env` y define como mínimo:
+
+- `BOT_TOKEN`: token de @BotFather.
+- `WEB_ADMIN_USER` / `WEB_ADMIN_PASSWORD`: credenciales del admin inicial del panel (cámbialas).
+- `WEB_SECRET_KEY`: clave larga y aleatoria para firmar sesiones:
+  ```bash
+  python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+  ```
+- `INCIDENTS_CHANNEL_ID`: ID del canal de incidencias (el bot debe ser admin del canal).
+- `ADMIN_IDS`: tu ID de Telegram (puedes obtenerlo con `/miid` en el bot).
+
+Más detalles en la tabla de [configuración](#configuración-env).
+
+### 3. Elegir método de ejecución
+
+| Método | Cuándo usarlo | Comando |
+| --- | --- | --- |
+| **Docker Compose** | Desarrollo local o servidor simple | `docker compose up -d --build` |
+| **Script automático (Ubuntu + Nginx)** | Servidor Ubuntu con dominio/HTTPS | `sudo bash deploy/deploy.sh --domain tickets.tudominio.com --email tu@correo.com` |
+| **Local (sin Docker)** | Desarrollo | ver [Ejecutar en local](#ejecutar-en-local-sin-docker) |
+
+### 4. Primer acceso
+
+- **Panel web:** abre `http://localhost:8000` (o tu dominio) e inicia sesión con el usuario bootstrap de `.env`.
+- Desde **Usuarios** (solo admin) crea las cuentas del resto del equipo y reparte credenciales temporales.
+- **Bot:** abre el chat del bot en Telegram, envía `/start` y prueba `/reportar` (o `/incidencia`) desde cualquier chat.
+
 ## Configuración (.env)
 
 Copia `.env.example` a `.env` y ajusta los valores:
