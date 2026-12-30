@@ -24,7 +24,7 @@ services:
     volumes:
       - ./data:/app/data
     ports:
-      - "${WEB_PORT:-8000}:8000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8000}:8000"
     command:
       - uvicorn
       - app.web.main:app

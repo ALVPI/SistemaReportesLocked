@@ -111,6 +111,41 @@ docker compose down
 
 > En producción, coloca el panel detrás de un proxy inverso con HTTPS (Caddy, Nginx, Traefik) y restringe el acceso. Si usas HTTPS, puedes configurar la cookie como `https_only` en `app/web/main.py`.
 
+## Despliegue automático en Ubuntu + Nginx
+
+Para un servidor Ubuntu (20.04/22.04/24.04) con Nginx, el repo incluye un script que instala Docker/Nginx si faltan, levanta los contenedores y configura el reverse proxy.
+
+```bash
+# En el servidor (como root), dentro del directorio del proyecto:
+sudo bash deploy/deploy.sh --domain tickets.tudominio.com --email tu@correo.com
+```
+
+Opciones útiles:
+
+```bash
+# Sin dominio (solo IP, sin HTTPS/certbot)
+sudo bash deploy/deploy.sh --ip 203.0.113.10 --no-certbot
+
+# Si ya tienes Docker/Nginx instalados
+sudo bash deploy/deploy.sh --domain tickets.tudominio.com --email tu@correo.com --skip-docker-install --skip-nginx-install
+
+# Ver ayuda
+bash deploy/deploy.sh --help
+```
+
+Qué hace el script:
+- Instala Docker (oficial) y Nginx si no están presentes.
+- Crea `.env` desde `.env.example` si no existe y genera una `WEB_SECRET_KEY` segura (debes editar `BOT_TOKEN`, `INCIDENTS_CHANNEL_ID`, `ADMIN_IDS` y credenciales web).
+- Ejecuta `docker compose up -d --build`.
+- Publica la config de Nginx (`deploy/nginx-sistema-reportes.conf`) como sitio y recarga Nginx.
+- (Opcional) Obtiene certificado TLS con Certbot/Let's Encrypt y activa redirección HTTPS.
+- Si UFW está activo, permite `Nginx Full`.
+
+Notas:
+- El panel se publica por Nginx (80/443). Por defecto `docker-compose.yml` enlaza el puerto web a `127.0.0.1` (`WEB_BIND=127.0.0.1`) para no exponerlo directamente.
+- Asegura que el DNS del dominio apunte al servidor antes de usar certbot.
+- Para redeplegar tras cambios: `sudo bash deploy/deploy.sh --domain ... --email ...` (es idempotente) o `docker compose up -d --build`.
+
 ## Ejecutar en local (sin Docker)
 
 Requisitos: Python 3.12.
