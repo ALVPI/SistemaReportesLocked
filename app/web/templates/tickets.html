@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Tickets · Panel de incidencias{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Tickets</h1>
+    <p class="muted">{{ total }} ticket{{ '' if total == 1 else 's' }} encontrado{{ '' if total == 1 else 's' }}</p>
+  </div>
+</div>
+
+<section class="stats" aria-label="Resumen por estado">
+  <a class="stat {% if not filters.estado %}stat-active{% endif %}" href="{{ url_for('dashboard').include_query_params(prioridad=filters.prioridad, categoria=filters.categoria) }}">
+    <span class="stat-label">Todos</span>
+    <span class="stat-value">{{ stats.values() | sum }}</span>
+  </a>
+  {% for st in statuses %}
+  <a class="stat stat-{{ st }} {% if filters.estado == st %}stat-active{% endif %}" href="{{ url_for('dashboard').include_query_params(estado=st, prioridad=filters.prioridad, categoria=filters.categoria) }}">
+    <span class="stat-label">{{ st | status_label }}</span>
+    <span class="stat-value">{{ stats.get(st, 0) }}</span>
+  </a>
+  {% endfor %}
+</section>
+
+<form method="get" action="{{ url_for('dashboard') }}" class="filters card">
+  <label class="field">
+    <span>Estado</span>
+    <select name="estado">
+      <option value="">Todos</option>
+      {% for st in statuses %}
+      <option value="{{ st }}" {% if filters.estado == st %}selected{% endif %}>{{ st | status_label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Prioridad</span>
+    <select name="prioridad">
+      <option value="">Todas</option>
+      {% for pr in priorities %}
+      <option value="{{ pr }}" {% if filters.prioridad == pr %}selected{% endif %}>{{ pr | priority_label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Categoría</span>
+    <select name="categoria">
+      <option value="">Todas</option>
+      {% for cat in categories %}
+      <option value="{{ cat }}" {% if filters.categoria == cat %}selected{% endif %}>{{ cat | category_label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <div class="filters-actions">
+    <button type="submit" class="btn btn-primary">Filtrar</button>
+    <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Limpiar</a>
+  </div>
+</form>
+
+{% if tickets %}
+<div class="table-wrap card">
+  <table class="tickets-table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Descripción</th>
+        <th>Categoría</th>
+        <th>Prioridad</th>
+        <th>Estado</th>
+        <th>Autor</th>
+        <th>Responsable</th>
+        <th>Creado</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in tickets %}
+      <tr>
+        <td class="nowrap"><strong>#{{ t.id }}</strong></td>
+        <td class="desc-cell">
+          <a href="{{ url_for('ticket_detail', ticket_id=t.id) }}" class="ticket-link">{{ t.short_description }}</a>
+        </td>
+        <td class="nowrap">{{ t.category | category_label }}</td>
+        <td class="nowrap"><span class="badge prio-{{ t.priority }}">{{ t.priority | priority_label }}</span></td>
+        <td class="nowrap"><span class="badge status-{{ t.status }}">{{ t.status | status_label }}</span></td>
+        <td class="nowrap">{{ t.author_name }}{% if t.author_username %} <span class="muted">@{{ t.author_username }}</span>{% endif %}</td>
+        <td class="nowrap">
+          {% if t.assignee_id %}{{ t.assignee_name or t.assignee_id }}{% else %}<span class="muted">Sin asignar</span>{% endif %}
+        </td>
+        <td class="nowrap muted">{{ t.created_at | fmt_dt }}</td>
+        <td class="nowrap"><a class="btn btn-sm btn-primary" href="{{ url_for('ticket_detail', ticket_id=t.id) }}">Ver</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if total_pages > 1 %}
+<nav class="pagination" aria-label="Paginación">
+  {% if page > 1 %}
+  <a class="btn btn-sm" href="{{ url_for('dashboard').include_query_params(estado=filters.estado, prioridad=filters.prioridad, categoria=filters.categoria, page=page - 1) }}">← Anterior</a>
+  {% else %}
+  <span class="btn btn-sm btn-disabled">← Anterior</span>
+  {% endif %}
+  <span class="muted">Página {{ page }} de {{ total_pages }}</span>
+  {% if page < total_pages %}
+  <a class="btn btn-sm" href="{{ url_for('dashboard').include_query_params(estado=filters.estado, prioridad=filters.prioridad, categoria=filters.categoria, page=page + 1) }}">Siguiente →</a>
+  {% else %}
+  <span class="btn btn-sm btn-disabled">Siguiente →</span>
+  {% endif %}
+</nav>
+{% endif %}
+
+{% else %}
+<div class="card empty-state">
+  <p class="empty-icon">📭</p>
+  <p>No hay tickets que coincidan con los filtros seleccionados.</p>
+  <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Ver todos los tickets</a>
+</div>
+{% endif %}
+{% endblock %}

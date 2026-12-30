@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ ticket.id }} · Panel de incidencias{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="{{ url_for('dashboard') }}">← Volver a tickets</a>
+    <h1>
+      Ticket #{{ ticket.id }}
+      <span class="badge status-{{ ticket.status }}">{{ ticket.status | status_label }}</span>
+      <span class="badge prio-{{ ticket.priority }}">{{ ticket.priority | priority_label }}</span>
+    </h1>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <div class="detail-main">
+
+    <section class="card">
+      <h2>Descripción</h2>
+      <p class="description">{{ ticket.description }}</p>
+    </section>
+
+    <section class="card">
+      <h2>Foto adjunta</h2>
+      {% set photos = ticket.attachments %}
+      {% if photos %}
+        {% for att in photos %}
+          {% if att.file_path %}
+          <a href="{{ url_for('uploaded_file', filename=att.file_path) }}" target="_blank" rel="noopener" class="photo-link">
+            <img class="ticket-photo" src="{{ url_for('uploaded_file', filename=att.file_path) }}" alt="Foto adjunta del ticket #{{ ticket.id }}">
+          </a>
+          {% else %}
+          <p class="muted">Se adjuntó una foto, pero no hay copia local disponible en el servidor.</p>
+          {% endif %}
+        {% endfor %}
+      {% else %}
+      <p class="muted">Este ticket no tiene foto adjunta.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Historial y notas</h2>
+      {% if ticket.notes %}
+      <ol class="timeline">
+        {% for note in ticket.notes %}
+        <li class="timeline-item timeline-{{ note.kind }}">
+          <div class="timeline-head">
+            <span class="timeline-kind">{{ 'Nota' if note.kind == 'nota' else 'Evento' }}</span>
+            <span class="timeline-author">{{ note.author_name or 'Sistema' }}</span>
+            <span class="timeline-date muted">{{ note.created_at | fmt_dt }}</span>
+          </div>
+          <p class="timeline-text">{{ note.text }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted">Sin movimientos registrados.</p>
+      {% endif %}
+    </section>
+
+  </div>
+
+  <aside class="detail-side">
+
+    <section class="card">
+      <h2>Datos</h2>
+      <dl class="meta">
+        <dt>Autor</dt>
+        <dd>{{ ticket.author_display }} <span class="muted">({{ ticket.author_id }})</span></dd>
+        <dt>Origen</dt>
+        <dd>
+          {% if ticket.source_chat_title %}{{ ticket.source_chat_title }}{% else %}Chat privado{% endif %}
+          {% if ticket.source_chat_id %}<span class="muted">({{ ticket.source_chat_id }})</span>{% endif %}
+        </dd>
+        <dt>Categoría</dt>
+        <dd>{{ ticket.category | category_label }}</dd>
+        <dt>Responsable</dt>
+        <dd>{% if ticket.assignee_display %}{{ ticket.assignee_display }}{% else %}<span class="muted">Sin asignar</span>{% endif %}</dd>
+        <dt>Creado</dt>
+        <dd>{{ ticket.created_at | fmt_dt }}</dd>
+        <dt>Actualizado</dt>
+        <dd>{{ ticket.updated_at | fmt_dt }}</dd>
+        <dt>Cerrado</dt>
+        <dd>{{ ticket.closed_at | fmt_dt }}</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Cambiar estado</h2>
+      <form method="post" action="{{ url_for('action_status', ticket_id=ticket.id) }}" class="form">
+        <label class="field">
+          <span>Estado</span>
+          <select name="status">
+            {% for st in statuses %}
+            <option value="{{ st }}" {% if ticket.status == st %}selected{% endif %}>{{ st | status_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar estado</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Cambiar prioridad</h2>
+      <form method="post" action="{{ url_for('action_priority', ticket_id=ticket.id) }}" class="form">
+        <label class="field">
+          <span>Prioridad</span>
+          <select name="priority">
+            {% for pr in priorities %}
+            <option value="{{ pr }}" {% if ticket.priority == pr %}selected{% endif %}>{{ pr | priority_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar prioridad</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Asignar responsable</h2>
+      <form method="post" action="{{ url_for('action_assign', ticket_id=ticket.id) }}" class="form">
+        <label class="field">
+          <span>ID de Telegram</span>
+          <input type="text" name="assignee_id" inputmode="numeric" value="{{ ticket.assignee_id or '' }}" placeholder="Ej. 123456789">
+        </label>
+        <label class="field">
+          <span>Nombre (opcional)</span>
+          <input type="text" name="assignee_name" value="{{ ticket.assignee_name or '' }}" placeholder="Nombre del responsable">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar responsable</button>
+        <p class="hint muted">Deja el ID vacío para quitar el responsable.</p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Añadir nota</h2>
+      <form method="post" action="{{ url_for('action_note', ticket_id=ticket.id) }}" class="form">
+        <label class="field">
+          <span>Nota de seguimiento</span>
+          <textarea name="text" rows="4" maxlength="4000" required placeholder="Escribe una nota…"></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Añadir nota</button>
+      </form>
+    </section>
+
+  </aside>
+</div>
+{% endblock %}

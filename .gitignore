@@ -1,0 +1,17 @@
+# Entorno y secretos
+.env
+
+# Datos reales (DB, uploads)
+data/*
+!data/.gitkeep
+!data/uploads/
+data/uploads/*
+!data/uploads/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
