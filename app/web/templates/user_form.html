@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Nuevo usuario · Panel de incidencias{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="{{ url_for('users_list') }}">← Volver a usuarios</a>
+    <h1>Nuevo usuario</h1>
+  </div>
+</div>
+
+{% if error %}
+<div class="flash flash-error" role="alert">{{ error }}</div>
+{% endif %}
+
+<section class="card form-card">
+  <form method="post" action="{{ url_for('user_new_submit') }}" class="form">
+    <label class="field">
+      <span>Usuario</span>
+      <input type="text" name="username" value="{{ form.username or '' }}" maxlength="64" autocomplete="off" required autofocus>
+      <p class="hint muted">Se guarda en minúsculas y no puede contener espacios.</p>
+    </label>
+    <label class="field">
+      <span>Nombre</span>
+      <input type="text" name="display_name" value="{{ form.display_name or '' }}" maxlength="255" placeholder="Nombre visible">
+    </label>
+    <label class="field">
+      <span>Rol</span>
+      <select name="role" required>
+        {% for r in panel_roles %}
+        <option value="{{ r }}" {% if form.role == r %}selected{% endif %}>{{ r | role_label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Contraseña</span>
+      <input type="password" name="password" minlength="8" autocomplete="new-password" required>
+      <p class="hint muted">Mínimo 8 caracteres.</p>
+    </label>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Crear usuario</button>
+      <a class="btn btn-ghost" href="{{ url_for('users_list') }}">Cancelar</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

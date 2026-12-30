@@ -15,7 +15,8 @@ from app.config import (
     DEFAULT_WEB_SECRET,
     settings,
 )
-from app.db import init_db
+from app.db import SessionLocal, init_db
+from app.models import PanelUser
 from app.web.routes import router
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,10 @@ async def lifespan(_app: FastAPI):
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     if settings.web_admin_password == DEFAULT_WEB_PASSWORD:
-        logger.warning("WEB_ADMIN_PASSWORD tiene el valor por defecto; cámbiala en .env antes de exponer el panel.")
+        logger.warning(
+            "WEB_ADMIN_PASSWORD (bootstrap inicial) tiene el valor por defecto; "
+            "cámbiala en .env y/o cambia la contraseña del admin desde el panel."
+        )
     if settings.web_secret_key == DEFAULT_WEB_SECRET:
         logger.warning("WEB_SECRET_KEY tiene el valor por defecto; define una clave larga y aleatoria en .env.")
     await init_db()
@@ -55,8 +59,23 @@ app = FastAPI(
 async def require_login(request: Request, call_next):
     path = request.url.path
     is_public = path in PUBLIC_PATHS or path.startswith("/static/")
-    if not is_public and not request.session.get("user"):
+    if is_public:
+        return await call_next(request)
+
+    user_id = request.session.get("user_id")
+    if not user_id:
         return RedirectResponse(url="/login", status_code=303)
+
+    # Verifica que la cuenta siga existiendo y activa, y refresca sus datos de sesión.
+    async with SessionLocal() as session:
+        user = await session.get(PanelUser, user_id)
+    if user is None or not user.is_active:
+        request.session.clear()
+        return RedirectResponse(url="/login", status_code=303)
+
+    request.session["username"] = user.username
+    request.session["role"] = user.role
+    request.session["display_name"] = user.display_name or user.username
     return await call_next(request)
 
 

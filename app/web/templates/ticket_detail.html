@@ -86,6 +86,7 @@
       </dl>
     </section>
 
+    {% if can_manage %}
     <section class="card">
       <h2>Cambiar estado</h2>
       <form method="post" action="{{ url_for('action_status', ticket_id=ticket.id) }}" class="form">
@@ -142,6 +143,12 @@
         <button type="submit" class="btn btn-primary btn-block">Añadir nota</button>
       </form>
     </section>
+    {% else %}
+    <section class="card">
+      <h2>Acciones</h2>
+      <p class="muted">Tu rol no permite gestionar tickets.</p>
+    </section>
+    {% endif %}
 
   </aside>
 </div>

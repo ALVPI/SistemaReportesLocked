@@ -580,3 +580,70 @@ h1 .badge {
 .login-card .flash {
   margin-bottom: 1rem;
 }
+
+/* Navegación y usuarios */
+.nav-link {
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.nav-link:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.user-role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.btn-danger {
+  color: var(--error-text);
+  border-color: #f5c2c2;
+}
+
+.btn-danger:hover {
+  background: var(--error-bg);
+}
+
+.actions-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.form-card {
+  max-width: 520px;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.badge.user-active { background: #dcf7e8; color: #047857; }
+.badge.user-inactive { background: #fde2e2; color: #b91c1c; }
+
+.badge.role-admin { background: #e3efff; color: #1d4ed8; }
+.badge.role-team_leader { background: #fff2d9; color: #b45309; }
+.badge.role-zone_leader { background: #ede9fe; color: #5b21b6; }

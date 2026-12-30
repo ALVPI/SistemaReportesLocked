@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Usuarios · Panel de incidencias{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Usuarios</h1>
+    <p class="muted">{{ users | length }} usuario{{ '' if users | length == 1 else 's' }} registrado{{ '' if users | length == 1 else 's' }}</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('user_new_page') }}">+ Nuevo usuario</a>
+</div>
+
+<div class="table-wrap card">
+  <table class="tickets-table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Usuario</th>
+        <th>Nombre</th>
+        <th>Rol</th>
+        <th>Estado</th>
+        <th>Creado</th>
+        <th>Acciones</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td class="nowrap"><strong>#{{ u.id }}</strong></td>
+        <td class="nowrap">{{ u.username }}</td>
+        <td>{{ u.display_name or '—' }}</td>
+        <td class="nowrap"><span class="badge role-{{ u.role }}">{{ u.role | role_label }}</span></td>
+        <td class="nowrap">
+          {% if u.is_active %}
+          <span class="badge user-active">Activo</span>
+          {% else %}
+          <span class="badge user-inactive">Inactivo</span>
+          {% endif %}
+        </td>
+        <td class="nowrap muted">{{ u.created_at | fmt_dt }}</td>
+        <td class="nowrap actions-cell">
+          <a class="btn btn-sm" href="{{ url_for('user_password_page', user_id=u.id) }}">Cambiar contraseña</a>
+          {% if not (u.is_active and u.id == current_user.id) %}
+          <form method="post" action="{{ url_for('user_toggle', user_id=u.id) }}" class="inline-form">
+            <button type="submit" class="btn btn-sm {% if u.is_active %}btn-danger{% endif %}">
+              {{ 'Desactivar' if u.is_active else 'Activar' }}
+            </button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

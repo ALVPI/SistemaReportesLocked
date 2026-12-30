@@ -14,9 +14,17 @@
     </a>
     {% if logged_user %}
     <nav class="topnav">
-      <span class="user-chip">👤 {{ logged_user }}</span>
+      <a class="nav-link" href="{{ url_for('dashboard') }}">Tickets</a>
+      {% if is_admin %}
+      <a class="nav-link" href="{{ url_for('users_list') }}">Usuarios</a>
+      {% endif %}
+      <a class="nav-link" href="{{ url_for('password_change_page') }}">Mi contraseña</a>
+      <span class="user-chip">
+        👤 {{ current_user.display_name or current_user.username }}
+        <span class="user-role">{{ current_user.role | role_label }}</span>
+      </span>
       <form method="post" action="{{ url_for('logout') }}">
-        <button type="submit" class="btn btn-ghost btn-sm">Cerrar sesión</button>
+        <button type="submit" class="btn btn-ghost btn-sm">Salir</button>
       </form>
     </nav>
     {% endif %}

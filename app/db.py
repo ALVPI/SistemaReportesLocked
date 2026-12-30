@@ -62,6 +62,7 @@ async def init_db() -> None:
 
     async with SessionLocal() as session:
         await services.seed_admin_roles(session)
+        await services.bootstrap_panel_admin(session)
     logger.info("Base de datos inicializada: %s", settings.database_url)
 
 

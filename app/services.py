@@ -1,6 +1,7 @@
 """Lógica de negocio compartida entre el bot y el panel web."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,10 +12,12 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.models import (
     MANAGER_ROLE_VALUES,
+    PANEL_ROLE_VALUES,
     PRIORITY_VALUES,
     ROLE_VALUES,
     STATUS_VALUES,
     Attachment,
+    PanelUser,
     Role,
     Ticket,
     TicketNote,
@@ -24,6 +27,9 @@ from app.models import (
     priority_label,
     status_label,
 )
+from app.security import hash_password, validate_password, verify_password
+
+logger = logging.getLogger(__name__)
 
 
 class ServiceError(Exception):
@@ -92,6 +98,27 @@ async def can_resolve(session: AsyncSession, user_id: int | None) -> bool:
     return await can_manage(session, user_id)
 
 
+def can_manage_role(role: str | None) -> bool:
+    """Comprueba permisos de gestión a partir de un rol (p. ej. usuario del panel)."""
+    return (role or "").strip().lower() in MANAGER_ROLE_VALUES
+
+
+def can_resolve_role(role: str | None) -> bool:
+    return can_manage_role(role)
+
+
+async def _actor_can_manage(session: AsyncSession, actor_id: int | None, actor_role: str | None) -> bool:
+    if actor_role is not None:
+        return can_manage_role(actor_role)
+    return await can_manage(session, actor_id)
+
+
+async def _actor_can_resolve(session: AsyncSession, actor_id: int | None, actor_role: str | None) -> bool:
+    if actor_role is not None:
+        return can_resolve_role(actor_role)
+    return await can_resolve(session, actor_id)
+
+
 async def set_user_role(
     session: AsyncSession,
     user_id: int,
@@ -116,6 +143,152 @@ async def set_user_role(
         ur.updated_at = utcnow()
     await session.commit()
     return ur
+
+
+# ---------------------------------------------------------------------------
+# Usuarios del panel web
+# ---------------------------------------------------------------------------
+
+class PanelUserNotFoundError(ServiceError):
+    """El usuario del panel solicitado no existe."""
+
+
+def normalize_username(username: str | None) -> str:
+    return (username or "").strip().lower()
+
+
+async def get_panel_user(session: AsyncSession, user_id: int) -> PanelUser | None:
+    return await session.get(PanelUser, user_id)
+
+
+async def get_panel_user_by_username(session: AsyncSession, username: str | None) -> PanelUser | None:
+    normalized = normalize_username(username)
+    if not normalized:
+        return None
+    result = await session.execute(select(PanelUser).where(PanelUser.username == normalized))
+    return result.scalar_one_or_none()
+
+
+async def list_panel_users(session: AsyncSession) -> list[PanelUser]:
+    result = await session.execute(select(PanelUser).order_by(PanelUser.username))
+    return list(result.scalars().all())
+
+
+async def bootstrap_panel_admin(session: AsyncSession) -> PanelUser:
+    """Crea el admin inicial desde entorno si no existe; nunca sobreescribe su contraseña."""
+    username = normalize_username(settings.web_admin_user) or "admin"
+    existing = await get_panel_user_by_username(session, username)
+    if existing is not None:
+        return existing
+    now = utcnow()
+    user = PanelUser(
+        username=username,
+        display_name="Administrador" if username == "admin" else username,
+        password_hash=hash_password(settings.web_admin_password or ""),
+        role=Role.ADMIN.value,
+        is_active=True,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    logger.info("Usuario admin del panel creado desde el entorno: %s", username)
+    return user
+
+
+async def authenticate_panel_user(
+    session: AsyncSession,
+    username: str,
+    password: str,
+) -> PanelUser | None:
+    user = await get_panel_user_by_username(session, username)
+    if user is None or not user.is_active:
+        return None
+    if not verify_password(password or "", user.password_hash):
+        return None
+    return user
+
+
+async def create_panel_user(
+    session: AsyncSession,
+    *,
+    username: str,
+    display_name: str,
+    role: str,
+    password: str,
+) -> PanelUser:
+    username = normalize_username(username)
+    if not username:
+        raise ValueError("El nombre de usuario no puede estar vacío.")
+    if len(username) > 64:
+        raise ValueError("El nombre de usuario no puede superar 64 caracteres.")
+    if any(ch.isspace() for ch in username):
+        raise ValueError("El nombre de usuario no puede contener espacios.")
+    role = (role or "").strip().lower()
+    if role not in PANEL_ROLE_VALUES:
+        raise ValueError(
+            f"Rol no válido: {role!r}. Valores permitidos: {', '.join(PANEL_ROLE_VALUES)}."
+        )
+    validate_password(password or "")
+    if await get_panel_user_by_username(session, username) is not None:
+        raise ValueError("Ya existe un usuario con ese nombre.")
+    now = utcnow()
+    user = PanelUser(
+        username=username,
+        display_name=(display_name or "").strip()[:255] or username,
+        password_hash=hash_password(password),
+        role=role,
+        is_active=True,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def set_panel_user_active(session: AsyncSession, user_id: int, active: bool) -> PanelUser:
+    user = await session.get(PanelUser, user_id)
+    if user is None:
+        raise PanelUserNotFoundError(f"No existe el usuario #{user_id}.")
+    if user.is_active != active:
+        user.is_active = active
+        user.updated_at = utcnow()
+        await session.commit()
+    return user
+
+
+async def reset_panel_user_password(session: AsyncSession, user_id: int, new_password: str) -> PanelUser:
+    user = await session.get(PanelUser, user_id)
+    if user is None:
+        raise PanelUserNotFoundError(f"No existe el usuario #{user_id}.")
+    validate_password(new_password or "")
+    user.password_hash = hash_password(new_password)
+    user.updated_at = utcnow()
+    await session.commit()
+    return user
+
+
+async def change_panel_user_password(
+    session: AsyncSession,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+) -> PanelUser:
+    user = await session.get(PanelUser, user_id)
+    if user is None:
+        raise PanelUserNotFoundError(f"No existe el usuario #{user_id}.")
+    if not user.is_active:
+        raise PermissionDeniedError("Tu cuenta está desactivada.")
+    if not verify_password(current_password or "", user.password_hash):
+        raise PermissionDeniedError("La contraseña actual no es correcta.")
+    validate_password(new_password or "")
+    user.password_hash = hash_password(new_password)
+    user.updated_at = utcnow()
+    await session.commit()
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -319,6 +492,7 @@ async def update_status(
     *,
     actor_id: int | None = None,
     actor_name: str = "Sistema",
+    actor_role: str | None = None,
     enforce_permissions: bool = True,
 ) -> Ticket:
     new_status = (new_status or "").strip().lower()
@@ -330,9 +504,9 @@ async def update_status(
 
     if enforce_permissions:
         if new_status in (TicketStatus.RESUELTO.value, TicketStatus.CERRADO.value):
-            allowed = await can_resolve(session, actor_id)
+            allowed = await _actor_can_resolve(session, actor_id, actor_role)
         else:
-            allowed = await can_manage(session, actor_id)
+            allowed = await _actor_can_manage(session, actor_id, actor_role)
         if not allowed:
             raise PermissionDeniedError("No tienes permisos para cambiar el estado del ticket.")
 
@@ -366,6 +540,7 @@ async def update_priority(
     *,
     actor_id: int | None = None,
     actor_name: str = "Sistema",
+    actor_role: str | None = None,
     enforce_permissions: bool = True,
 ) -> Ticket:
     new_priority = (new_priority or "").strip().lower()
@@ -375,7 +550,7 @@ async def update_priority(
         )
     ticket = await _get_ticket_or_raise(session, ticket_id)
 
-    if enforce_permissions and not await can_manage(session, actor_id):
+    if enforce_permissions and not await _actor_can_manage(session, actor_id, actor_role):
         raise PermissionDeniedError("No tienes permisos para cambiar la prioridad del ticket.")
 
     if ticket.priority == new_priority:
@@ -405,11 +580,12 @@ async def assign_ticket(
     *,
     actor_id: int | None = None,
     actor_name: str = "Sistema",
+    actor_role: str | None = None,
     enforce_permissions: bool = True,
 ) -> Ticket:
     ticket = await _get_ticket_or_raise(session, ticket_id)
 
-    if enforce_permissions and not await can_manage(session, actor_id):
+    if enforce_permissions and not await _actor_can_manage(session, actor_id, actor_role):
         raise PermissionDeniedError("No tienes permisos para asignar el ticket.")
 
     if assignee_id is not None and assignee_id <= 0:
@@ -443,6 +619,7 @@ async def add_note(
     *,
     actor_id: int | None = None,
     actor_name: str = "Sistema",
+    actor_role: str | None = None,
     enforce_permissions: bool = True,
 ) -> Ticket:
     text = (text or "").strip()
@@ -450,7 +627,7 @@ async def add_note(
         raise ValueError("La nota no puede estar vacía.")
     ticket = await _get_ticket_or_raise(session, ticket_id)
 
-    if enforce_permissions and not await can_manage(session, actor_id):
+    if enforce_permissions and not await _actor_can_manage(session, actor_id, actor_role):
         raise PermissionDeniedError("No tienes permisos para añadir notas al ticket.")
 
     now = utcnow()

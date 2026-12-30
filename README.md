@@ -13,7 +13,7 @@ MVP de un sistema de tickets de incidencias con bot de Telegram (aiogram 3) y pa
 - **Categorías configurables** (por defecto `tecnica`, `contenido`, `usuario`, `otra`).
 - **Permisos por rol**: `admin`, `team_leader`, `zone_leader`, `user`. Solo `admin`, `team_leader` y `zone_leader` (y los IDs de `ADMIN_IDS`) pueden gestionar tickets y resolver/cerrar. Los roles se guardan en la base de datos (tabla `user_roles`).
 - **Fotos**: se guarda el `file_id` de Telegram y se descarga una copia a `data/uploads/` para verla en el panel.
-- **Panel web en español**: listado con filtros (estado, prioridad, categoría) y contadores, detalle con historial y foto, y acciones para cambiar estado/prioridad, asignar responsable y añadir notas. Protegido con login (usuario/contraseña de entorno) y cookie de sesión firmada.
+- **Panel web en español**: listado con filtros (estado, prioridad, categoría) y contadores, detalle con historial y foto, y acciones para cambiar estado/prioridad, asignar responsable y añadir notas. Login multiusuario contra la tabla `panel_users` (contraseñas con hash PBKDF2) y cookie de sesión firmada. Los administradores gestionan usuarios; cualquier usuario puede cambiar su contraseña.
 - **Docker**: `Dockerfile` + `docker-compose.yml` con servicios `bot` y `web` compartiendo el volumen `./data`.
 
 ## Estructura
@@ -34,8 +34,9 @@ MVP de un sistema de tickets de incidencias con bot de Telegram (aiogram 3) y pa
     ├── __init__.py
     ├── config.py                # Settings desde entorno (.env)
     ├── db.py                    # Engine/sesión async e init_db()
-    ├── models.py                # Ticket, TicketNote, Attachment, UserRole + constantes
-    ├── services.py              # Lógica de negocio y permisos
+    ├── models.py                # Ticket, TicketNote, Attachment, UserRole, PanelUser + constantes
+    ├── security.py              # Hash/verificación de contraseñas (PBKDF2, stdlib)
+    ├── services.py              # Lógica de negocio, permisos y usuarios del panel
     ├── notify.py                # Formato HTML y publicación/edición en el canal
     ├── bot/
     │   ├── __init__.py
@@ -46,7 +47,7 @@ MVP de un sistema de tickets de incidencias con bot de Telegram (aiogram 3) y pa
         ├── __init__.py
         ├── main.py              # App FastAPI, middleware de sesión y login
         ├── routes.py            # Login, listado, detalle, acciones, uploads
-        ├── templates/           # base.html, login.html, tickets.html, ticket_detail.html
+        ├── templates/           # base.html, login.html, tickets.html, ticket_detail.html, users.html, user_form.html, password_reset.html, password_change.html
         └── static/style.css
 ```
 
@@ -63,8 +64,8 @@ cp .env.example .env
 | `BOT_TOKEN` | Sí | Token del bot de Telegram (BotFather). |
 | `INCIDENTS_CHANNEL_ID` | No | ID del canal de incidencias (p. ej. `-1001234567890`). Si está vacío, los tickets no se publican en canal (se registra un aviso). |
 | `ADMIN_IDS` | No | IDs de Telegram de administradores separados por comas. Se siembran como rol `admin` al arrancar. |
-| `WEB_ADMIN_USER` | No | Usuario del panel web (por defecto `admin`). |
-| `WEB_ADMIN_PASSWORD` | No | Contraseña del panel web. **Cámbiala**. |
+| `WEB_ADMIN_USER` | No | Usuario admin inicial del panel (bootstrap). Por defecto `admin`. Si no existe en `panel_users`, se crea al arrancar. |
+| `WEB_ADMIN_PASSWORD` | No | Contraseña del admin inicial (bootstrap). **Cámbiala**. Solo se usa al crear el usuario; si ya existe no se sobreescribe. |
 | `WEB_SECRET_KEY` | No | Clave para firmar la cookie de sesión. **Cámbiala** por una larga y aleatoria (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). |
 | `BASE_URL` | No | URL pública del panel (p. ej. `https://incidencias.example.com`). Si se define, los mensajes incluyen enlace al ticket. |
 | `CATEGORIES` | No | Categorías separadas por comas. Por defecto `tecnica,contenido,usuario,otra`. |
@@ -94,7 +95,7 @@ Esto levanta dos servicios que comparten `./data`:
 - `bot`: `python -m app.bot.main` (long polling).
 - `web`: `uvicorn app.web.main:app` en el puerto `${WEB_PORT:-8000}`.
 
-El panel queda en `http://<servidor>:8000` (login con `WEB_ADMIN_USER` / `WEB_ADMIN_PASSWORD`). La base de datos (`data/app.db`) y las fotos (`data/uploads/`) se crean automáticamente.
+El panel queda en `http://<servidor>:8000`. En el primer arranque se crea el usuario admin con `WEB_ADMIN_USER` / `WEB_ADMIN_PASSWORD` (bootstrap); después el acceso y la gestión de usuarios se hace contra la tabla `panel_users` desde el propio panel. La base de datos (`data/app.db`) y las fotos (`data/uploads/`) se crean automáticamente.
 
 Para actualizar tras cambios en el código:
 
@@ -134,7 +135,7 @@ python -m app.bot.main
 uvicorn app.web.main:app --reload --port 8000
 ```
 
-Ambos procesos inicializan la base de datos al arrancar (`create_all` + siembra de `ADMIN_IDS`).
+Ambos procesos inicializan la base de datos al arrancar (`create_all` + siembra de `ADMIN_IDS` + bootstrap del admin del panel si no existe).
 
 ## Comandos del bot
 
@@ -173,20 +174,35 @@ En el detalle también hay botones inline: estado, prioridad, «Añadir nota», 
 
 ## Panel web
 
-- `GET /login` — formulario de acceso.
+### Usuarios y credenciales (bootstrap)
+
+- Al iniciar (`init_db`), si no existe el usuario `WEB_ADMIN_USER` en la tabla `panel_users`, se crea con rol `admin`, activo y la contraseña `WEB_ADMIN_PASSWORD` (hash PBKDF2-HMAC-SHA256 con salt por usuario). Si el usuario ya existe, **no** se modifica su contraseña, para no pisar cambios hechos desde el panel.
+- El resto de usuarios se crean y gestionan desde el panel (solo rol `admin`): crear, activar/desactivar y restablecer contraseña. Roles disponibles en el panel: `admin`, `team_leader`, `zone_leader` (todos pueden gestionar tickets según la lógica existente).
+- Cualquier usuario logueado puede cambiar su propia contraseña (pide la actual).
+- Las contraseñas se almacenan con formato `pbkdf2_sha256$<iteraciones>$<salt_hex>$<hash_hex>` usando solo la biblioteca estándar.
+
+### Rutas
+
+- `GET /login` · `POST /login` — acceso con usuario y contraseña contra `panel_users` (solo cuentas activas).
+- `POST /logout` — cierra sesión.
 - `GET /` — listado de tickets con filtros `estado`, `prioridad`, `categoria` y paginación (`page`).
 - `GET /tickets/{id}` — detalle con descripción, foto, datos, historial y formularios de acción.
-- `POST /tickets/{id}/status` · `/priority` · `/assign` · `/notes` — acciones (redirigen de vuelta al detalle).
+- `POST /tickets/{id}/status` · `/priority` · `/assign` · `/notes` — acciones (redirigen de vuelta al detalle); requieren rol con permisos de gestión/resolución.
+- `GET /users` — listado de usuarios (solo `admin`).
+- `GET/POST /users/new` — crear usuario (solo `admin`).
+- `POST /users/{id}/toggle` — activar/desactivar usuario (solo `admin`; no permite desactivarse a sí mismo).
+- `GET/POST /users/{id}/password` — restablecer contraseña de un usuario (solo `admin`, sin pedir la actual).
+- `GET/POST /mi-cuenta/password` — cambiar la propia contraseña (logueado, pide actual + nueva + confirmación).
 - `GET /uploads/{filename}` — sirve las fotos solo a usuarios autenticados y valida el nombre de fichero.
 - `GET /health` — healthcheck público.
 
-La sesión es una cookie firmada con `itsdangerous` (Starlette `SessionMiddleware`), con `SameSite=Lax`, 12 h de duración. Las rutas distintas de `/login`, `/health` y `/static/*` redirigen a `/login` si no hay sesión.
+La sesión es una cookie firmada con `itsdangerous` (Starlette `SessionMiddleware`), con `SameSite=Lax`, 12 h de duración. Guarda `user_id`, `username`, `role` y `display_name`. Las rutas distintas de `/login`, `/health` y `/static/*` redirigen a `/login` si no hay sesión; en cada petición se comprueba que la cuenta siga activa.
 
 ## Decisiones y limitaciones (MVP)
 
 - **SQLite compartido entre dos contenedores**: se activa WAL y `busy_timeout=5000` para reducir bloqueos. Es suficiente para un MVP de un solo servidor con poco tráfico; para más carga, migrar a PostgreSQL cambiando `DATABASE_URL` y el driver (el código usa SQLAlchemy async).
 - **FSM en memoria** (`MemoryStorage`): el estado de un reporte en curso se pierde si el bot se reinicia. No hay soporte para varias instancias del bot (polling).
-- **Un único usuario de panel web**: credenciales por entorno (`WEB_ADMIN_USER` / `WEB_ADMIN_PASSWORD`). No hay multi-usuario ni roles en el panel.
+- **Usuarios del panel en BD**: `WEB_ADMIN_USER` / `WEB_ADMIN_PASSWORD` solo actúan como bootstrap inicial. No hay recuperación de contraseña por email; un admin puede restablecerla desde el panel. Los usuarios del panel no están vinculados a cuentas de Telegram (el autor de cambios se registra como `Panel web (<usuario>)`).
 - **Sin CSRF token explícito**: se mitiga con `SameSite=Lax`; si se necesita más seguridad, añadir token CSRF en los formularios.
 - **Cookie no `Secure` por defecto**: para desarrollo o HTTP. Actívala (`https_only=True`) cuando el panel esté detrás de HTTPS.
 - **Autor del cambio en el panel web**: se registra como `Panel web (<usuario>)` sin ID de Telegram (el login web no está vinculado a Telegram).

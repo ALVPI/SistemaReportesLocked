@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -46,6 +46,8 @@ STATUS_VALUES: list[str] = [s.value for s in TicketStatus]
 PRIORITY_VALUES: list[str] = [p.value for p in TicketPriority]
 ROLE_VALUES: list[str] = [r.value for r in Role]
 MANAGER_ROLE_VALUES: set[str] = {Role.ADMIN.value, Role.TEAM_LEADER.value, Role.ZONE_LEADER.value}
+# Roles disponibles para usuarios del panel web (todos son gestores de tickets).
+PANEL_ROLE_VALUES: list[str] = [Role.ADMIN.value, Role.TEAM_LEADER.value, Role.ZONE_LEADER.value]
 
 STATUS_LABELS: dict[str, str] = {
     TicketStatus.ABIERTO.value: "Abierto",
@@ -223,3 +225,22 @@ class UserRole(Base):
     username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PanelUser(Base):
+    """Usuario con acceso al panel web (autenticación por usuario y contraseña)."""
+
+    __tablename__ = "panel_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(32), default=Role.ZONE_LEADER.value)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    @property
+    def display_label(self) -> str:
+        return self.display_name or self.username
